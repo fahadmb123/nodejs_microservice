@@ -1,32 +1,152 @@
-# NodeJS Microservice
-NodeJS Microservice Architecture Example with realtime project
+# Node.js Microservices — Online Shopping Architecture
 
+An event-driven e-commerce backend built with Node.js and Express, split into independent **Customer**, **Products**, and **Shopping** microservices. Services communicate asynchronously through **RabbitMQ**, store domain data in **MongoDB**, and sit behind an **Nginx** reverse proxy (with an optional Express API Gateway for local development).
 
-## Monolithic version link:
+## Architecture
 
-[Grocery Online Shopping App Monolithic](https://github.com/codergogoi/Grocery_Online_Shopping_App)
+```mermaid
+flowchart LR
+    Client["Client"] --> Proxy["Nginx Proxy (:80) / Gateway (:8000)"]
+    Proxy -->|"/customer/*"| Customer["Customer Service (:8001)"]
+    Proxy -->|"/*"| Products["Products Service (:8002)"]
+    Proxy -->|"/shopping/*"| Shopping["Shopping Service (:8003)"]
 
-============================
-</br>
-What you can learn from this repository?
-</br>
-https://youtu.be/EXDkgjU8DDU
-</br>
-</br>
-</br>
+    Customer --> Mongo[("MongoDB (:27017 / :27018)")]
+    Products --> Mongo
+    Shopping --> Mongo
 
-This is a practical source code of the NodeJS Microservice tutorial serise. Where we have split up a monolithic application into Microservices Architecture. The main goal of this repository is to provide an overview how the microservices architecture is working with nodejs and what is the complexity we need to resolve to achieve the outcome from an Monolithic architecture. 
+    Products -- "Publish events" --> RMQ["RabbitMQ (:5672) - ONLINE_STORE"]
+    Shopping -- "Publish events" --> RMQ
+    RMQ -- "Subscribe events" --> Customer
+    RMQ -- "Subscribe events" --> Shopping
+```
 
+## Project Structure
 
-============================
-</br>
-This repository is published for educational purpose only. If the concept of the business logic matching with any project belongs to any organization it may be a co-incident. The main purpose of this repository is only to educate people by contributing practical knowledge.
-</br>
+```text
+.
+├── customer/            # Auth, profiles, addresses, and wishlist/cart/order projections
+├── products/            # Product catalog, categories, and cart/wishlist event publishing
+├── shopping/            # Shopping cart and order management
+├── proxy/               # Nginx reverse proxy configuration (port 80)
+├── gateway/             # Optional Express HTTP proxy for local dev (port 8000)
+├── __Episodes/          # Archived episode snapshots and sample CI/CD workflows
+└── docker-compose.yml   # Full multi-container orchestration
+```
 
-## Frontend Repository:
+## Services & Ports
 
-https://github.com/codergogoi/microservice-frontend
+| Service | Container | Port (Host → Container) | Database / Role |
+| :--- | :--- | :--- | :--- |
+| **Nginx Proxy** | `nginx-proxy` | `80:80` | Reverse proxy routing `/`, `/customer`, `/shopping` |
+| **Express Gateway** | *(local only)* | `8000` | Local proxy alternative (`gateway/index.js`) |
+| **Customer Service** | `customer` | `8001:8001` | MongoDB (`msytt_customer`) |
+| **Products Service** | `products` | `8002:8002` | MongoDB (`msytt_product`) |
+| **Shopping Service** | `shopping` | `8003:8003` | MongoDB (`msytt_shopping`) |
+| **MongoDB** | `nosql-db` | `27018:27017` | Persists data to `./db/` |
+| **RabbitMQ** | `rabbitmq` | `5672:5672` | AMQP message broker |
 
-## POSTMAN Collection
-</br>
-https://github.com/codergogoi/Grocery_Online_Shopping_App/blob/master/online_shopping_monolithic/Microservices%20Tutorial.postman_collection.json
+## Event-Driven Messaging
+
+All asynchronous events are published through the `ONLINE_STORE` RabbitMQ exchange:
+
+| Event | Publisher | Consumer(s) |
+| :--- | :--- | :--- |
+| `ADD_TO_WISHLIST` | `products` | `customer` (`customer_service`) |
+| `REMOVE_FROM_WISHLIST` | `products` | `customer` (`customer_service`) |
+| `ADD_TO_CART` | `products` | `customer` (`customer_service`), `shopping` (`shopping_service`) |
+| `REMOVE_FROM_CART` | `products` | `customer` (`customer_service`), `shopping` (`shopping_service`) |
+| `CREATE_ORDER` | `shopping` | `customer` (`customer_service`) |
+
+## Getting Started
+
+### Option 1: Docker Compose (Recommended)
+
+Make sure [Docker](https://www.docker.com/) is running, then build and start the stack from the repository root:
+
+```bash
+docker compose up --build
+```
+
+Once running, the API is accessible through Nginx at `http://localhost` (or directly on ports `8001`, `8002`, and `8003`).
+
+### Option 2: Run Services Locally
+
+Each microservice ships with a `.env.dev` file configured for Docker networking (`mongodb://nosql-db/...` and `amqp://rabbitmq:5672`). When running the Node.js services directly on your host machine:
+
+1. Start MongoDB and RabbitMQ (for example, via `docker compose up nosql-db rabbitmq`).
+2. Update `MONGODB_URI` (e.g., `mongodb://localhost:27018/...`) and `MSG_QUEUE_URL` (`amqp://localhost:5672`) in each service's `.env.dev` file to match your local host ports.
+3. Install dependencies and start each service (`customer`, `products`, `shopping`, and optionally `gateway`):
+
+   ```bash
+   cd customer && npm install && npm run dev
+   cd products && npm install && npm run dev
+   cd shopping && npm install && npm run dev
+   cd gateway  && npm install && npm start
+   ```
+
+   > **Windows PowerShell note:** The `dev` scripts use `NODE_ENV=dev nodemon src/index.js`. In PowerShell, run `$env:NODE_ENV="dev"; npx nodemon src/index.js` inside each service directory.
+
+### Running Tests
+
+Each service includes a Jest test suite:
+
+```bash
+cd customer && npm test
+cd products && npm test
+cd shopping && npm test
+```
+
+## API Endpoints
+
+Routes below reflect paths exposed through the Nginx proxy (`http://localhost`) or Express gateway (`http://localhost:8000`). Endpoints marked **[Auth]** require a JWT bearer token via `Authorization: Bearer <token>`.
+
+### Customer (`/customer`)
+
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/customer/signup` | — | Register a new customer |
+| `POST` | `/customer/login` | — | Log in and receive a JWT |
+| `POST` | `/customer/address` | Auth | Add a shipping address |
+| `GET` | `/customer/profile` | Auth | Get customer profile |
+| `GET` | `/customer/shoping-details` | Auth | Get customer cart, orders, and wishlist details |
+| `GET` | `/customer/wishlist` | Auth | Get customer wishlist |
+| `GET` | `/customer/whoami` | — | Service health / identity check |
+
+### Products (`/`)
+
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/` | — | List all products and categories |
+| `POST` | `/product/create` | — | Create a new product |
+| `GET` | `/category/:type` | — | Get products by category |
+| `GET` | `/:id` | — | Get product details by ID |
+| `POST` | `/ids` | — | Get selected products by ID array |
+| `PUT` | `/wishlist` | Auth | Add a product to wishlist (publishes event) |
+| `DELETE` | `/wishlist/:id` | Auth | Remove a product from wishlist (publishes event) |
+| `PUT` | `/cart` | Auth | Add a product to cart (publishes event) |
+| `DELETE` | `/cart/:id` | Auth | Remove a product from cart (publishes event) |
+| `GET` | `/whoami` | — | Service health / identity check |
+
+### Shopping (`/shopping`)
+
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/shopping/cart` | Auth | Get current shopping cart |
+| `PUT` | `/shopping/cart` | Auth | Add item to cart |
+| `DELETE` | `/shopping/cart/:id` | Auth | Remove item from cart |
+| `POST` | `/shopping/order` | Auth | Place an order (publishes `CREATE_ORDER`) |
+| `GET` | `/shopping/orders` | Auth | List customer orders |
+| `GET` | `/shopping/whoami` | — | Service health / identity check |
+
+## Environment Variables
+
+Each service (`customer`, `products`, `shopping`) uses the following environment variables (preconfigured for local Docker in `<service>/.env.dev`):
+
+| Variable | Description | Default (`*.env.dev`) |
+| :--- | :--- | :--- |
+| `PORT` | HTTP port for the service | `8001` / `8002` / `8003` |
+| `MONGODB_URI` | MongoDB connection string | `mongodb://nosql-db/msytt_<service>` |
+| `MSG_QUEUE_URL` | RabbitMQ AMQP connection string | `amqp://rabbitmq:5672` |
+| `EXCHANGE_NAME` | RabbitMQ exchange name | `ONLINE_STORE` |
+| `APP_SECRET` | Secret key used for signing JWTs | `jg_youtube_tutorial` *(change in production)* |
