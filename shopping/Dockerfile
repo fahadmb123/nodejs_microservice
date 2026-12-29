@@ -2,11 +2,13 @@ FROM node
 
 WORKDIR /app/shopping
 
-COPY package.json .
+COPY package*.json ./
 
 RUN npm install
 
 COPY . .
+
+RUN npm run build
 
 EXPOSE 8003
 

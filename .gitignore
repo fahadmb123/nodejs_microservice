@@ -2,4 +2,7 @@
 **/.env
 **/.DS_Store
 **/node_modules
+**/dist
+**/*.tsbuildinfo
+**/app_error.log
 db

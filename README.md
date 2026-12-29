@@ -1,6 +1,6 @@
-# Node.js Microservices — Online Shopping Architecture
+# TypeScript Microservices — Online Shopping Architecture
 
-An event-driven e-commerce backend built with Node.js and Express, split into independent **Customer**, **Products**, and **Shopping** microservices. Services communicate asynchronously through **RabbitMQ**, store domain data in **MongoDB**, and sit behind an **Nginx** reverse proxy (with an optional Express API Gateway for local development).
+An event-driven e-commerce backend built with **TypeScript**, **Node.js**, and **Express**, split into independent **Customer**, **Products**, and **Shopping** microservices. Services communicate asynchronously through **RabbitMQ**, store domain data in **MongoDB**, and sit behind an **Nginx** reverse proxy (with an optional Express API Gateway for local development).
 
 ## Architecture
 
@@ -25,21 +25,23 @@ flowchart LR
 
 ```text
 .
-├── customer/            # Auth, profiles, addresses, and wishlist/cart/order projections
-├── products/            # Product catalog, categories, and cart/wishlist event publishing
-├── shopping/            # Shopping cart and order management
+├── customer/            # TypeScript service: auth, profiles, addresses, wishlist/cart/order projections
+├── products/            # TypeScript service: product catalog, categories, event publishing
+├── shopping/            # TypeScript service: shopping cart and order management
+├── gateway/             # TypeScript service: optional Express HTTP proxy for local dev (port 8000)
 ├── proxy/               # Nginx reverse proxy configuration (port 80)
-├── gateway/             # Optional Express HTTP proxy for local dev (port 8000)
 ├── __Episodes/          # Archived episode snapshots and sample CI/CD workflows
 └── docker-compose.yml   # Full multi-container orchestration
 ```
+
+Each service (`customer`, `products`, `shopping`, `gateway`) is written in strict TypeScript (`src/**/*.ts`) with `tsconfig.json` and `tsconfig.build.json`, compiling to `dist/`.
 
 ## Services & Ports
 
 | Service | Container | Port (Host → Container) | Database / Role |
 | :--- | :--- | :--- | :--- |
 | **Nginx Proxy** | `nginx-proxy` | `80:80` | Reverse proxy routing `/`, `/customer`, `/shopping` |
-| **Express Gateway** | *(local only)* | `8000` | Local proxy alternative (`gateway/index.js`) |
+| **Express Gateway** | *(local only)* | `8000` | Local proxy alternative (`gateway/src/index.ts`) |
 | **Customer Service** | `customer` | `8001:8001` | MongoDB (`msytt_customer`) |
 | **Products Service** | `products` | `8002:8002` | MongoDB (`msytt_product`) |
 | **Shopping Service** | `shopping` | `8003:8003` | MongoDB (`msytt_shopping`) |
@@ -68,7 +70,7 @@ Make sure [Docker](https://www.docker.com/) is running, then build and start the
 docker compose up --build
 ```
 
-Once running, the API is accessible through Nginx at `http://localhost` (or directly on ports `8001`, `8002`, and `8003`).
+Each service container installs dependencies, compiles TypeScript (`npm run build`), and starts `dist/index.js`. Once running, the API is accessible through Nginx at `http://localhost` (or directly on ports `8001`, `8002`, and `8003`).
 
 ### Option 2: Run Services Locally
 
@@ -76,20 +78,26 @@ Each microservice ships with a `.env.dev` file configured for Docker networking 
 
 1. Start MongoDB and RabbitMQ (for example, via `docker compose up nosql-db rabbitmq`).
 2. Update `MONGODB_URI` (e.g., `mongodb://localhost:27018/...`) and `MSG_QUEUE_URL` (`amqp://localhost:5672`) in each service's `.env.dev` file to match your local host ports.
-3. Install dependencies and start each service (`customer`, `products`, `shopping`, and optionally `gateway`):
+3. Install dependencies and start each service in TypeScript watch mode (`tsx watch src/index.ts`):
 
    ```bash
    cd customer && npm install && npm run dev
    cd products && npm install && npm run dev
    cd shopping && npm install && npm run dev
-   cd gateway  && npm install && npm start
+   cd gateway  && npm install && npm run dev
    ```
 
-   > **Windows PowerShell note:** The `dev` scripts use `NODE_ENV=dev nodemon src/index.js`. In PowerShell, run `$env:NODE_ENV="dev"; npx nodemon src/index.js` inside each service directory.
+   To typecheck or compile to `dist/`:
+
+   ```bash
+   npm run typecheck
+   npm run build
+   npm start
+   ```
 
 ### Running Tests
 
-Each service includes a Jest test suite:
+Each service includes a TypeScript Jest (`ts-jest`) test suite:
 
 ```bash
 cd customer && npm test
